@@ -277,6 +277,7 @@ if (debug.state.paddle.x <= paddleStartX) {
 
 debug.state.paddle.mode = "right";
 debug.state.paddle.x = 360;
+debug.state.paddle.vx = 0;
 const leftBumperTarget = {
   id: 51,
   side: "left",
@@ -301,6 +302,22 @@ const rightBumperTarget = { ...leftBumperTarget, side: "right", paddleCooldown: 
 debug.applyPaddleBounce(rightBumperTarget);
 if (rightBumperTarget.vy >= 0 || debug.state.paddle.hits < 1) {
   throw new Error(`Bumper should bounce an allowed ball upward, vy=${rightBumperTarget.vy}, hits=${debug.state.paddle.hits}`);
+}
+
+if (Math.abs(rightBumperTarget.vx) > 70) {
+  throw new Error(`Bumper center hit should stay close to vertical, vx=${rightBumperTarget.vx}`);
+}
+
+const rightFlankTarget = { ...leftBumperTarget, side: "right", x: 430, y: 670, prevX: 430, prevY: 638, paddleCooldown: 0, vx: 0, vy: 260 };
+debug.applyPaddleBounce(rightFlankTarget);
+if (rightFlankTarget.vx > -140 || rightFlankTarget.vy >= 0) {
+  throw new Error(`Bumper right flank should reflect along the curved normal toward upper-left, vx=${rightFlankTarget.vx}, vy=${rightFlankTarget.vy}`);
+}
+
+const leftFlankTarget = { ...leftBumperTarget, side: "right", x: 290, y: 670, prevX: 290, prevY: 638, paddleCooldown: 0, vx: 0, vy: 260 };
+debug.applyPaddleBounce(leftFlankTarget);
+if (leftFlankTarget.vx < 140 || leftFlankTarget.vy >= 0) {
+  throw new Error(`Bumper left flank should reflect along the curved normal toward upper-right, vx=${leftFlankTarget.vx}, vy=${leftFlankTarget.vy}`);
 }
 
 debug.state.paddle.mode = "off";

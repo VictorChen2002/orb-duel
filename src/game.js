@@ -86,7 +86,8 @@
   const PADDLE_CURVE_HEIGHT = 31;
   const PADDLE_MOVE_SPEED = 420;
   const PADDLE_BOUNCE_SPEED = 330;
-  const PADDLE_SIDE_KICK = 195;
+  const PADDLE_NORMAL_BIAS = 0.28;
+  const PADDLE_TANGENT_INFLUENCE = 0.28;
   const PADDLE_BUMP_TIME = 0.22;
   const PADDLE_BUMP_COOLDOWN = 0.48;
   const PADDLE_BUMP_BOOST = 165;
@@ -773,6 +774,37 @@
     };
   }
 
+  function reflectPaddleVelocity(ball, normal, tangent, bumpRatio, paddle) {
+    const incomingSpeed = Math.hypot(ball.vx, ball.vy);
+    const targetSpeed = Math.max(incomingSpeed, ball.def.speed * 1.08, PADDLE_BOUNCE_SPEED) + bumpRatio * PADDLE_BUMP_BOOST;
+    const incoming = ball.vx * normal.x + ball.vy * normal.y;
+    let reflectedX = ball.vx;
+    let reflectedY = ball.vy;
+
+    if (incoming < 0) {
+      reflectedX -= 2 * incoming * normal.x;
+      reflectedY -= 2 * incoming * normal.y;
+    } else {
+      reflectedX = normal.x * targetSpeed;
+      reflectedY = normal.y * targetSpeed;
+    }
+
+    const reflected = normalize(reflectedX, reflectedY);
+    const bias = PADDLE_NORMAL_BIAS + bumpRatio * 0.18;
+    let direction = normalize(reflected.x + normal.x * bias, reflected.y + normal.y * bias);
+    if (direction.len < 0.001 || direction.y > -0.08) direction = normal;
+
+    ball.vx = direction.x * targetSpeed + tangent.x * paddle.vx * PADDLE_TANGENT_INFLUENCE;
+    ball.vy = direction.y * targetSpeed + tangent.y * paddle.vx * PADDLE_TANGENT_INFLUENCE;
+
+    const minUpward = ball.def.speed * 0.12 + bumpRatio * 70;
+    if (ball.vy > -minUpward) {
+      const corrected = normalize(ball.vx, -minUpward);
+      ball.vx = corrected.x * targetSpeed;
+      ball.vy = corrected.y * targetSpeed;
+    }
+  }
+
   function applyPaddleBounce(ball) {
     if (!state.paddle || isTrainingDummy(ball) || ball.hp <= 0 || ball.attachedTo) return false;
     if ((ball.paddleCooldown ?? 0) > 0 || !paddleAllowsBall(ball)) return false;
@@ -793,15 +825,8 @@
 
     const slope = (2 * curveHeight * local) / halfWidth;
     const normal = normalize(-slope, -1);
-    const incoming = ball.vx * normal.x + ball.vy * normal.y;
-    if (incoming < 0) {
-      ball.vx -= 2 * incoming * normal.x;
-      ball.vy -= 2 * incoming * normal.y;
-    }
-
-    const minUpwardSpeed = PADDLE_BOUNCE_SPEED + bumpRatio * PADDLE_BUMP_BOOST;
-    ball.vy = Math.min(ball.vy, -minUpwardSpeed);
-    ball.vx += local * PADDLE_SIDE_KICK + paddle.vx * 0.24;
+    const tangent = normalize(1, slope);
+    reflectPaddleVelocity(ball, normal, tangent, bumpRatio, paddle);
     ball.y = Math.min(ball.y, surfaceY - ball.r - 1);
     ball.paddleCooldown = 0.18 + bumpRatio * 0.06;
     paddle.hits += 1;
