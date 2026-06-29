@@ -78,6 +78,18 @@
   const WALL_PRESSURE_WINDOW = 3;
   const WALL_PRESSURE_HITS = 4;
   const BODY_PHASE_TIME = 1.35;
+  const PADDLE_MODES = ["both", "left", "right", "off"];
+  const PADDLE_LABELS = { both: "ALL", left: "1", right: "2", off: "OFF" };
+  const PADDLE_COLORS = { both: "#effcff", left: "#ff666a", right: "#72dcff", off: "#7d8794" };
+  const PADDLE_WIDTH = 172;
+  const PADDLE_BASE_Y = WORLD.height - 16;
+  const PADDLE_CURVE_HEIGHT = 31;
+  const PADDLE_MOVE_SPEED = 420;
+  const PADDLE_BOUNCE_SPEED = 330;
+  const PADDLE_SIDE_KICK = 195;
+  const PADDLE_BUMP_TIME = 0.22;
+  const PADDLE_BUMP_COOLDOWN = 0.48;
+  const PADDLE_BUMP_BOOST = 165;
   const ELASTIC_RESTITUTION = 1.22;
   const VAMPIRE_ATTACH_RADIUS = 58;
   const VAMPIRE_COOLDOWN = 13;
@@ -190,6 +202,11 @@
   let savedRightType = "frost";
   let arena = { x: 0, y: 0, size: 1, scale: 1 };
 
+  const input = {
+    paddleLeft: false,
+    paddleRight: false,
+  };
+
   const state = {
     status: "running",
     winner: null,
@@ -208,6 +225,7 @@
     windFields: [],
     tornadoes: [],
     lightningTrails: [],
+    paddle: freshPaddle(),
     arcs: [],
     sparks: [],
     texts: [],
@@ -237,6 +255,20 @@
       lastDamage: 0,
       lastSource: "待命",
       lastTime: 0,
+    };
+  }
+
+  function freshPaddle() {
+    return {
+      x: WORLD.width / 2,
+      y: PADDLE_BASE_Y,
+      width: PADDLE_WIDTH,
+      mode: "both",
+      bump: 0,
+      bumpCooldown: 0,
+      pulse: 0,
+      vx: 0,
+      hits: 0,
     };
   }
 
@@ -273,6 +305,7 @@
       windFields: [],
       tornadoes: [],
       lightningTrails: [],
+      paddle: freshPaddle(),
       arcs: [],
       sparks: [],
       texts: [],
@@ -350,6 +383,7 @@
       poisonUpgradeCooldown: 0,
       poisonWallCooldown: type === "poison" ? rng() * 1.15 : 0,
       splitCooldown: 0,
+      paddleCooldown: 0,
       poisonStacks: [],
       bodyTouches: new Map(),
       sparkTouches: new Map(),
@@ -425,6 +459,7 @@
       poisonUpgradeCooldown: 0,
       poisonWallCooldown: 0,
       splitCooldown: 0,
+      paddleCooldown: 0,
       poisonStacks: [],
       bodyTouches: new Map(),
       sparkTouches: new Map(),
@@ -491,6 +526,7 @@
     state.time += step;
     state.contactCooldown = Math.max(0, state.contactCooldown - step);
     state.hitPulse = Math.max(0, state.hitPulse - step);
+    updatePaddle(step);
 
     for (const ball of aliveBalls()) {
       tickBallTimers(ball, step);
@@ -556,6 +592,7 @@
     ball.poisonImmune = Math.max(0, ball.poisonImmune - dt);
     ball.poisonUpgradeCooldown = Math.max(0, ball.poisonUpgradeCooldown - dt);
     ball.splitCooldown = Math.max(0, ball.splitCooldown - dt);
+    ball.paddleCooldown = Math.max(0, (ball.paddleCooldown ?? 0) - dt);
     ball.poisonSelfTimer = Math.max(0, ball.poisonSelfTimer - dt);
     ball.inHazard = false;
 
@@ -686,6 +723,95 @@
     return (ball.invulnerable ?? 0) > 0;
   }
 
+  function cyclePaddleMode() {
+    const paddle = state.paddle || (state.paddle = freshPaddle());
+    const current = Math.max(0, PADDLE_MODES.indexOf(paddle.mode));
+    paddle.mode = PADDLE_MODES[(current + 1) % PADDLE_MODES.length];
+    paddle.pulse = 1;
+    addText(PADDLE_LABELS[paddle.mode], paddle.x, paddle.y - PADDLE_CURVE_HEIGHT - 20, paddleColor(paddle));
+  }
+
+  function updatePaddle(dt) {
+    const paddle = state.paddle || (state.paddle = freshPaddle());
+    const direction = (input.paddleRight ? 1 : 0) - (input.paddleLeft ? 1 : 0);
+    paddle.vx = direction * PADDLE_MOVE_SPEED;
+    paddle.x = clamp(paddle.x + paddle.vx * dt, paddle.width * 0.48, WORLD.width - paddle.width * 0.48);
+    paddle.bump = Math.max(0, paddle.bump - dt);
+    paddle.bumpCooldown = Math.max(0, paddle.bumpCooldown - dt);
+    paddle.pulse = Math.max(0, paddle.pulse - dt * 3.8);
+  }
+
+  function triggerPaddleBump() {
+    const paddle = state.paddle || (state.paddle = freshPaddle());
+    if (paddle.bumpCooldown > 0 || state.status !== "running") return;
+    paddle.bump = PADDLE_BUMP_TIME;
+    paddle.bumpCooldown = PADDLE_BUMP_COOLDOWN;
+    paddle.pulse = 1;
+    addText("顶", paddle.x, paddle.y - PADDLE_CURVE_HEIGHT - 24, paddleColor(paddle));
+  }
+
+  function paddleAllowsBall(ball) {
+    const mode = state.paddle?.mode ?? "both";
+    if (mode === "off") return false;
+    if (mode === "both") return true;
+    return ball.side === mode;
+  }
+
+  function paddleColor(paddle = state.paddle) {
+    return PADDLE_COLORS[paddle?.mode ?? "both"] || PADDLE_COLORS.both;
+  }
+
+  function paddleShape() {
+    const paddle = state.paddle || (state.paddle = freshPaddle());
+    const bumpRatio = PADDLE_BUMP_TIME > 0 ? paddle.bump / PADDLE_BUMP_TIME : 0;
+    return {
+      paddle,
+      bumpRatio,
+      halfWidth: paddle.width * (0.5 + bumpRatio * 0.18),
+      curveHeight: PADDLE_CURVE_HEIGHT * (1 + bumpRatio * 0.72),
+      lineWidth: 14 + bumpRatio * 12,
+    };
+  }
+
+  function applyPaddleBounce(ball) {
+    if (!state.paddle || isTrainingDummy(ball) || ball.hp <= 0 || ball.attachedTo) return false;
+    if ((ball.paddleCooldown ?? 0) > 0 || !paddleAllowsBall(ball)) return false;
+
+    const { paddle, bumpRatio, halfWidth, curveHeight } = paddleShape();
+    const localRaw = (ball.x - paddle.x) / halfWidth;
+    if (Math.abs(localRaw) > 1 + ball.r / halfWidth) return false;
+
+    const local = clamp(localRaw, -1, 1);
+    const surfaceY = paddle.y - curveHeight * (1 - local * local);
+    const bottom = ball.y + ball.r;
+    const previousBottom = (ball.prevY ?? ball.y) + ball.r;
+    const topLimit = surfaceY - 12 - bumpRatio * 18;
+    const bottomLimit = paddle.y + 26;
+
+    if (bottom < topLimit || ball.y - ball.r > bottomLimit) return false;
+    if (previousBottom > surfaceY + 16 && ball.vy < 0 && bumpRatio <= 0) return false;
+
+    const slope = (2 * curveHeight * local) / halfWidth;
+    const normal = normalize(-slope, -1);
+    const incoming = ball.vx * normal.x + ball.vy * normal.y;
+    if (incoming < 0) {
+      ball.vx -= 2 * incoming * normal.x;
+      ball.vy -= 2 * incoming * normal.y;
+    }
+
+    const minUpwardSpeed = PADDLE_BOUNCE_SPEED + bumpRatio * PADDLE_BUMP_BOOST;
+    ball.vy = Math.min(ball.vy, -minUpwardSpeed);
+    ball.vx += local * PADDLE_SIDE_KICK + paddle.vx * 0.24;
+    ball.y = Math.min(ball.y, surfaceY - ball.r - 1);
+    ball.paddleCooldown = 0.18 + bumpRatio * 0.06;
+    paddle.hits += 1;
+    paddle.pulse = 1;
+    onWallHit(ball, { x: clamp(ball.x, 0, WORLD.width), y: WORLD.height, side: "bottom", nx: 0, ny: -1 });
+    addBurst(ball.x, surfaceY, paddleColor(paddle), 9 + Math.round(bumpRatio * 8));
+    if (bumpRatio > 0.2) addText("BOOST", ball.x, ball.y - ball.r - 14, paddleColor(paddle));
+    return true;
+  }
+
   function freezeBall(ball, duration) {
     if (isInvulnerable(ball)) return;
     if (ball.frozen <= 0 && !ball.freezeMomentum) {
@@ -799,6 +925,7 @@
 
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
+    applyPaddleBounce(ball);
     limitBallSpeed(ball, ball.type === "spark" ? 1.85 : 1.55);
     handleWallCollision(ball, dt);
   }
@@ -1925,6 +2052,7 @@
     drawLightningTrails();
     drawIceTrails();
     drawPendingCuts();
+    drawPlayerPaddle();
     drawAuras();
     drawSparks();
     for (const ball of aliveBalls()) drawBall(ball);
@@ -2121,6 +2249,49 @@
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  function drawPlayerPaddle() {
+    if (!state.paddle) return;
+    const { paddle, bumpRatio, halfWidth, curveHeight, lineWidth } = paddleShape();
+    const color = paddleColor(paddle);
+    const pulse = Math.max(paddle.pulse, bumpRatio);
+    const inactive = paddle.mode === "off";
+
+    ctx.save();
+    ctx.globalAlpha = inactive ? 0.09 + pulse * 0.08 : 0.18 + pulse * 0.12;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth + 16;
+    ctx.lineCap = "round";
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 18 + pulse * 18;
+    ctx.beginPath();
+    ctx.moveTo(paddle.x - halfWidth, paddle.y);
+    ctx.quadraticCurveTo(paddle.x, paddle.y - curveHeight, paddle.x + halfWidth, paddle.y);
+    ctx.stroke();
+
+    ctx.globalAlpha = inactive ? 0.42 : 0.94;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.shadowBlur = 20 + pulse * 20;
+    ctx.beginPath();
+    ctx.moveTo(paddle.x - halfWidth, paddle.y);
+    ctx.quadraticCurveTo(paddle.x, paddle.y - curveHeight, paddle.x + halfWidth, paddle.y);
+    ctx.stroke();
+
+    ctx.globalAlpha = inactive ? 0.56 : 0.82;
+    ctx.fillStyle = "#061014";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+    ctx.lineWidth = 4;
+    ctx.shadowBlur = 0;
+    ctx.font = "900 20px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const label = PADDLE_LABELS[paddle.mode] || "ALL";
+    const labelY = paddle.y - curveHeight * 0.62;
+    ctx.strokeText(label, paddle.x, labelY);
+    ctx.fillText(label, paddle.x, labelY);
+    ctx.restore();
   }
 
   function drawAuras() {
@@ -2420,18 +2591,51 @@
   }
 
   window.addEventListener("keydown", (event) => {
-    if (event.code === "Space" || event.code === "KeyP") {
+    if (event.code === "ArrowLeft") {
+      event.preventDefault();
+      input.paddleLeft = true;
+      return;
+    }
+    if (event.code === "ArrowRight") {
+      event.preventDefault();
+      input.paddleRight = true;
+      return;
+    }
+    if (event.code === "ArrowUp") {
+      event.preventDefault();
+      if (!event.repeat) triggerPaddleBump();
+      return;
+    }
+    if (event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat) cyclePaddleMode();
+      return;
+    }
+    if (event.code === "KeyP") {
       event.preventDefault();
       if (state.status === "running") state.paused = !state.paused;
       updateHud();
+      return;
     }
     if (event.code === "KeyR") {
       event.preventDefault();
       resetBattle(true);
+      return;
     }
     if (event.code === "KeyM") {
       event.preventDefault();
       randomizeMatchup();
+    }
+  });
+
+  window.addEventListener("keyup", (event) => {
+    if (event.code === "ArrowLeft") {
+      event.preventDefault();
+      input.paddleLeft = false;
+    }
+    if (event.code === "ArrowRight") {
+      event.preventDefault();
+      input.paddleRight = false;
     }
   });
 

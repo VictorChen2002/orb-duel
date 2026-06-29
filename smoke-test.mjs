@@ -77,6 +77,7 @@ function createContext() {
     "strokeRect",
     "strokeText",
     "translate",
+    "quadraticCurveTo",
   ];
   const context = {};
   for (const method of methods) context[method] = () => {};
@@ -203,6 +204,11 @@ for (const [needle, message] of [
   ["applySplitContactHazards", "Split balls should trigger splitting against no-mass enemies"],
   ["const SPLIT_BURST_DAMAGE = 4", "Split burst should deal 4 damage after the +1 balance buff"],
   ["const SPLIT_SMALL_CONTACT_DAMAGE_BONUS = 1", "Small split balls should gain +1 outgoing body collision damage"],
+  ['const PADDLE_MODES = ["both", "left", "right", "off"]', "Player bumper should support both/left/right/off target modes"],
+  ["function cyclePaddleMode", "Space should cycle the player bumper target mode"],
+  ["function updatePaddle", "Player bumper should move from keyboard input"],
+  ["function triggerPaddleBump", "ArrowUp should trigger a short bumper punch"],
+  ["function applyPaddleBounce", "Player bumper should add a curved bounce before bottom-wall collision"],
 ]) {
   if (!source.includes(needle)) throw new Error(message);
 }
@@ -225,7 +231,7 @@ if (!htmlSource.includes('id="dummyButton"')) {
 
 const instrumentedSource = source.replace(
   '  window.addEventListener("resize", resize);',
-  '  window.__orbDuelDebug = { state, tickBallTimers, updateVampire, updateSpark, applyIceHazards, applyDomainHazards, ageEffects, dealDamage, applyPoison, applyPoisonDamage, contactDamageTo };\n  window.addEventListener("resize", resize);',
+  '  window.__orbDuelDebug = { state, tickBallTimers, updateVampire, updateSpark, applyIceHazards, applyDomainHazards, ageEffects, dealDamage, applyPoison, applyPoisonDamage, contactDamageTo, cyclePaddleMode, updatePaddle, triggerPaddleBump, applyPaddleBounce };\n  window.addEventListener("resize", resize);',
 );
 
 if (instrumentedSource === source) {
@@ -234,6 +240,107 @@ if (instrumentedSource === source) {
 
 vm.runInNewContext(instrumentedSource, sandbox, { filename: "game.js" });
 const debug = sandbox.window.__orbDuelDebug;
+const paddleKeydown = windowListeners.get("keydown");
+const paddleKeyup = windowListeners.get("keyup");
+
+if (!debug.state.paddle || debug.state.paddle.mode !== "both") {
+  throw new Error(`Player bumper should start in both mode: ${JSON.stringify(debug.state.paddle)}`);
+}
+
+paddleKeydown({ code: "Space", preventDefault() {} });
+if (debug.state.paddle.mode !== "left" || debug.state.paused) {
+  throw new Error(`Space should cycle bumper to left mode without pausing: mode=${debug.state.paddle.mode}, paused=${debug.state.paused}`);
+}
+
+paddleKeydown({ code: "Space", preventDefault() {} });
+if (debug.state.paddle.mode !== "right") {
+  throw new Error(`Space should cycle bumper to right mode: ${debug.state.paddle.mode}`);
+}
+
+paddleKeydown({ code: "Space", preventDefault() {} });
+if (debug.state.paddle.mode !== "off") {
+  throw new Error(`Space should cycle bumper to off mode: ${debug.state.paddle.mode}`);
+}
+
+paddleKeydown({ code: "Space", preventDefault() {} });
+if (debug.state.paddle.mode !== "both") {
+  throw new Error(`Space should cycle bumper from off back to both mode: ${debug.state.paddle.mode}`);
+}
+
+const paddleStartX = debug.state.paddle.x;
+paddleKeydown({ code: "ArrowRight", preventDefault() {} });
+debug.updatePaddle(0.2);
+paddleKeyup({ code: "ArrowRight", preventDefault() {} });
+if (debug.state.paddle.x <= paddleStartX) {
+  throw new Error(`ArrowRight should move the bumper right: ${paddleStartX} -> ${debug.state.paddle.x}`);
+}
+
+debug.state.paddle.mode = "right";
+debug.state.paddle.x = 360;
+const leftBumperTarget = {
+  id: 51,
+  side: "left",
+  type: "cutter",
+  def: { speed: 220, color: "#fff" },
+  x: 360,
+  y: 680,
+  prevX: 360,
+  prevY: 648,
+  vx: 0,
+  vy: 260,
+  r: 24,
+  hp: 10,
+  wallPressure: { side: null, time: 0, hits: [] },
+};
+debug.applyPaddleBounce(leftBumperTarget);
+if (leftBumperTarget.vy !== 260) {
+  throw new Error(`Bumper right-only mode should ignore left ball, vy=${leftBumperTarget.vy}`);
+}
+
+const rightBumperTarget = { ...leftBumperTarget, side: "right", paddleCooldown: 0, vy: 260 };
+debug.applyPaddleBounce(rightBumperTarget);
+if (rightBumperTarget.vy >= 0 || debug.state.paddle.hits < 1) {
+  throw new Error(`Bumper should bounce an allowed ball upward, vy=${rightBumperTarget.vy}, hits=${debug.state.paddle.hits}`);
+}
+
+debug.state.paddle.mode = "off";
+const offModeTarget = { ...leftBumperTarget, side: "right", paddleCooldown: 0, vy: 260 };
+debug.applyPaddleBounce(offModeTarget);
+if (offModeTarget.vy !== 260) {
+  throw new Error(`Bumper off mode should ignore every ball, vy=${offModeTarget.vy}`);
+}
+
+const normalBounceSpeed = Math.abs(rightBumperTarget.vy);
+debug.state.paddle.mode = "right";
+debug.state.paddle.bump = 0;
+debug.triggerPaddleBump();
+const bumpedTarget = { ...leftBumperTarget, side: "right", paddleCooldown: 0, vy: 260 };
+debug.applyPaddleBounce(bumpedTarget);
+if (Math.abs(bumpedTarget.vy) <= normalBounceSpeed) {
+  throw new Error(`Bumper punch should add extra upward speed: normal=${normalBounceSpeed}, bumped=${Math.abs(bumpedTarget.vy)}`);
+}
+
+debug.state.paddle.mode = "both";
+debug.state.paddle.bump = 0;
+debug.state.paddle.x = 360;
+const cutterPaddleTarget = {
+  ...leftBumperTarget,
+  id: 52,
+  side: "left",
+  type: "cutter",
+  def: { name: "领域球", speed: 220, color: "#ff343b" },
+  stats: { cuts: 0 },
+  pendingCut: null,
+  wallCooldown: 0,
+  paddleCooldown: 0,
+  vy: 280,
+};
+debug.applyPaddleBounce(cutterPaddleTarget);
+if (cutterPaddleTarget.pendingCut?.side !== "bottom" || cutterPaddleTarget.wallCooldown <= 0) {
+  throw new Error(
+    `Bumper bounce should still count as a bottom wall hit for wall-triggered skills: pending=${JSON.stringify(cutterPaddleTarget.pendingCut)}, cooldown=${cutterPaddleTarget.wallCooldown}`,
+  );
+}
 
 function makeFrostVictim() {
   const victim = debug.state.red;
