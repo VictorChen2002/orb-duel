@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>电子斗球场</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main id="app" class="duel-shell">
+      <canvas id="gameCanvas" aria-label="电子斗球场自动对战画布"></canvas>
+
+      <header class="versus-bar" aria-label="对战状态">
+        <section class="fighter fighter-red" aria-label="左侧球状态">
+          <div class="fighter-head">
+            <span id="leftDot" class="dot"></span>
+            <span id="leftName">领域球</span>
+            <strong id="redHpText">100</strong>
+          </div>
+          <div class="health-track">
+            <div id="redHpFill" class="health-fill"></div>
+          </div>
+          <div id="redSkill" class="skill-line">领域 0</div>
+          <label class="type-picker">
+            <span>球种</span>
+            <select id="leftType" aria-label="左侧球种">
+              <option value="cutter" selected>领域球</option>
+              <option value="frost">冰霜球</option>
+              <option value="vampire">吸血鬼球</option>
+              <option value="poison">毒球</option>
+              <option value="spike">骑士球</option>
+              <option value="spark">雷暴球</option>
+              <option value="storm">风暴球</option>
+              <option value="split">分裂球</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="match-title" aria-label="回合">
+          <h1 id="matchupTitle">领域球 <span>VS</span> 冰霜球</h1>
+          <p id="roundState">00:00</p>
+        </section>
+
+        <section class="fighter fighter-blue" aria-label="右侧球状态">
+          <div class="fighter-head">
+            <span id="rightDot" class="dot"></span>
+            <span id="rightName">冰霜球</span>
+            <strong id="blueHpText">100</strong>
+          </div>
+          <div class="health-track">
+            <div id="blueHpFill" class="health-fill"></div>
+          </div>
+          <div id="blueSkill" class="skill-line">寒气 0</div>
+          <label class="type-picker">
+            <span>球种</span>
+            <select id="rightType" aria-label="右侧球种">
+              <option value="cutter">领域球</option>
+              <option value="frost" selected>冰霜球</option>
+              <option value="vampire">吸血鬼球</option>
+              <option value="poison">毒球</option>
+              <option value="spike">骑士球</option>
+              <option value="spark">雷暴球</option>
+              <option value="storm">风暴球</option>
+              <option value="split">分裂球</option>
+              <option value="dummy">训练木桩</option>
+            </select>
+          </label>
+        </section>
+      </header>
+
+      <section class="control-strip" aria-label="控制">
+        <button id="pauseButton" class="tool-button" type="button" title="暂停" aria-label="暂停">
+          <span id="pauseIcon" aria-hidden="true">⏸</span>
+        </button>
+        <button id="resetButton" class="tool-button" type="button" title="重开" aria-label="重开">
+          <span aria-hidden="true">↻</span>
+        </button>
+        <button id="randomButton" class="tool-button" type="button" title="重新掷入" aria-label="重新掷入">
+          <span aria-hidden="true">⟲</span>
+        </button>
+        <button id="matchupButton" class="tool-button" type="button" title="随机对阵" aria-label="随机对阵">
+          <span aria-hidden="true">◇</span>
+        </button>
+        <button id="dummyButton" class="tool-button" type="button" title="木桩测试" aria-label="木桩测试" aria-pressed="false">
+          <span aria-hidden="true">桩</span>
+        </button>
+        <div class="speed-controls" aria-label="速度">
+          <button id="speedSlow" class="speed-button" type="button" data-speed="0.75">0.75x</button>
+          <button id="speedNormal" class="speed-button is-active" type="button" data-speed="1">1x</button>
+          <button id="speedFast" class="speed-button" type="button" data-speed="1.5">1.5x</button>
+          <button id="speedUltra" class="speed-button" type="button" data-speed="2">2x</button>
+        </div>
+      </section>
+
+      <section id="resultPanel" class="result-panel" aria-live="polite" hidden>
+        <p id="resultKicker">胜负已分</p>
+        <h2 id="resultTitle">领域球胜</h2>
+        <button id="resultButton" type="button">再来一局</button>
+      </section>
+    </main>
+
+    <script src="./src/game.js?v=20260629-04"></script>
+  </body>
+</html>
